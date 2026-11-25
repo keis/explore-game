@@ -75,7 +75,8 @@ pub fn benchmark_generate_only(c: &mut Criterion) {
 }
 
 /// 128x128 seeds from the corpus runner list (`corpus 128 --list-runs`) that finish within the
-/// default budget, ranging from ~30 ms to ~5 s per map.
+/// default budget, ~35 ms to ~45 ms per map. They were picked to also finish before backjumping
+/// and with rejected-mask scoping alone, so the bench runs at every commit across those changes.
 const LARGE_SEEDS: [&str; 5] = [
     "AGAIB7JO2KC26UBMEYTA",
     "AGAIB7L3HF6R3I5IL6FA",

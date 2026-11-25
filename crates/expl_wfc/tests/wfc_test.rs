@@ -236,10 +236,11 @@ fn test_fixed_seed() {
     let output = generator.export().unwrap();
 
     let stats = generator.stats();
-    assert_eq!(steps, 325);
+    assert_eq!(steps, 324);
     assert_eq!(stats.collapses, 298);
     assert_eq!(stats.rewinds, 27);
-    assert_eq!(stats.steps, stats.collapses + stats.rewinds);
+    // Every failing step rewinds one entry; a backjump also undoes the entries it skips.
+    assert_eq!(stats.steps - stats.collapses, stats.rewinds - stats.skipped);
     assert_eq!(output.layout.radius, 10);
 
     let trace: Vec<_> = generator
@@ -308,11 +309,14 @@ fn test_fixed_seed_statistics() {
     generator.run().unwrap();
 
     let stats = *generator.stats();
-    assert_eq!(stats.steps, 325);
+    assert_eq!(stats.steps, 324);
     assert_eq!(stats.collapses, 298);
     assert_eq!(stats.rewinds, 27);
     assert_eq!(stats.max_backtrack_depth, 5);
     assert_eq!(stats.stale_failures, 0);
+    assert_eq!(stats.jumps, 1);
+    assert_eq!(stats.skipped, 1);
+    assert_eq!(stats.max_skip, 1);
 
     let events = generator.events();
     assert_eq!(events.len(), stats.collapses);

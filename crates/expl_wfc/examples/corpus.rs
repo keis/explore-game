@@ -1,5 +1,5 @@
 //! Runs the generator over a deterministic seed list per map size and reports completion,
-//! step/collapse distribution, stale-failure share and time.
+//! step/collapse distribution, stale-failure share, backjump statistics and time.
 //!
 //! ```sh
 //! cargo run --release -p expl_wfc --example corpus -- 30x24 64 128 --seeds 50
@@ -8,7 +8,9 @@
 //!
 //! Sizes are `WxH` or `N` (an `N`x`N` square). Statistics are taken over all runs; a run that
 //! exceeds the collapse budget counts as failed and contributes the work done until then.
-//! The stale-failure share is stale failures over all failed selects (rewinds), summed over runs.
+//! The stale-failure share is stale failures over all failed selects (steps that did not
+//! collapse), summed over runs. Backjumps are counted when they skip at least one history entry;
+//! the mean skip is entries skipped per such jump over all runs, the max is the longest jump.
 use clap::Parser;
 use expl_hexgrid::{
     layout::{HexagonalGridLayout, SquareGridLayout},
@@ -95,6 +97,9 @@ struct Run {
     rewinds: usize,
     max_backtrack_depth: usize,
     stale_failures: usize,
+    jumps: usize,
+    skipped: usize,
+    max_skip: usize,
     time: Duration,
 }
 
@@ -120,6 +125,9 @@ fn run_one(template: &Template<char>, seed: Seed, budget_factor: Option<usize>) 
         rewinds: stats.rewinds,
         max_backtrack_depth: stats.max_backtrack_depth,
         stale_failures: stats.stale_failures,
+        jumps: stats.jumps,
+        skipped: stats.skipped,
+        max_skip: stats.max_skip,
         time,
     }
 }
@@ -134,9 +142,9 @@ fn main() {
     let template = sample_template();
     println!("template: {:?}", template.stats());
     println!(
-        "| size | seeds | completed | failed | steps p50 | p90 | max | collapses p50 | p90 | max | steps/cell p50 | max | max depth | stale share | time p50 | max |"
+        "| size | seeds | completed | failed | steps p50 | p90 | max | collapses p50 | p90 | max | steps/cell p50 | max | max depth | stale share | jumps | mean skip | max skip | time p50 | max |"
     );
-    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
 
     for size in &args.sizes {
         let (width, height) = parse_size(size);
@@ -173,20 +181,28 @@ fn main() {
         steps.sort();
         collapses.sort();
         times.sort();
-        let rewinds: usize = runs.iter().map(|run| run.rewinds).sum();
+        let failed_selects: usize = runs.iter().map(|run| run.steps - run.collapses).sum();
         let stale: usize = runs.iter().map(|run| run.stale_failures).sum();
-        let stale_share = if rewinds == 0 {
+        let stale_share = if failed_selects == 0 {
             0.0
         } else {
-            stale as f64 / rewinds as f64
+            stale as f64 / failed_selects as f64
         };
+        let jumps: usize = runs.iter().map(|run| run.jumps).sum();
+        let skipped: usize = runs.iter().map(|run| run.skipped).sum();
+        let mean_skip = if jumps == 0 {
+            0.0
+        } else {
+            skipped as f64 / jumps as f64
+        };
+        let max_skip = runs.iter().map(|run| run.max_skip).max().unwrap();
         let max_depth = runs
             .iter()
             .map(|run| run.max_backtrack_depth)
             .max()
             .unwrap();
         println!(
-            "| {size} | {} | {completed} | {} | {} | {} | {} | {} | {} | {} | {:.2} | {:.2} | {max_depth} | {:.1}% ({stale}/{rewinds}) | {:.2?} | {:.2?} |",
+            "| {size} | {} | {completed} | {} | {} | {} | {} | {} | {} | {} | {:.2} | {:.2} | {max_depth} | {:.1}% ({stale}/{failed_selects}) | {jumps} | {mean_skip:.1} | {max_skip} | {:.2?} | {:.2?} |",
             runs.len(),
             runs.len() - completed,
             percentile(&steps, 0.5),

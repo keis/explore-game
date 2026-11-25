@@ -23,13 +23,19 @@ pub struct Statistics {
     pub steps: usize,
     /// Collapse events (cells collapsed, including ones later undone).
     pub collapses: usize,
-    /// History entries popped by `rewind`.
+    /// History entries popped, by `rewind` or skipped by a backjump.
     pub rewinds: usize,
     /// Most collapses undone by one uninterrupted sequence of rewinds.
     pub max_backtrack_depth: usize,
     /// Failures to select on a cell that is neither the cell just restored by
     /// rewind nor a neighbour of the last collapse.
     pub stale_failures: usize,
+    /// Backjumps that skipped at least one history entry.
+    pub jumps: usize,
+    /// History entries skipped by backjumps, in total.
+    pub skipped: usize,
+    /// Most history entries skipped by one backjump.
+    pub max_skip: usize,
 }
 
 /// A collapse as it happened, logged by the opt-in recorder.
@@ -60,6 +66,13 @@ pub struct Generator<'a, Layout: GridLayout, Item> {
     /// The uncollapsed cell whose rejected tiles are masked out of its domain: the cell in
     /// `next` that `rejected` refers to after a rewind (D13).
     masked: Option<HexCoord>,
+    /// Per history entry, the earlier cells blamed for its rejected tiles (the induced parents
+    /// of graph-based backjumping, D7). Kept alongside `collapsed`.
+    induced: Vec<Vec<HexCoord>>,
+    /// Induced parents of the cell in `next` after a rewind, carried like `rejected`.
+    pending_induced: Vec<HexCoord>,
+    /// History index of every collapsed cell.
+    depth: HashMap<HexCoord, usize>,
     stats: Statistics,
     backtrack_run: usize,
     budget: usize,
@@ -102,6 +115,9 @@ where
             pending: HashMap::new(),
             next: Some(layout.center()),
             masked: None,
+            induced: Vec::new(),
+            pending_induced: Vec::new(),
+            depth: HashMap::new(),
             rejected: Some(Vec::new()),
             stats: Statistics::default(),
             backtrack_run: 0,
@@ -187,6 +203,8 @@ where
     pub fn rewind(&mut self) -> Result<(), WFCError> {
         let (last_coord, last_tile, mut last_rejected) =
             self.collapsed.pop().ok_or(WFCError::HistoryExhausted)?;
+        self.induced.pop();
+        self.depth.remove(&last_coord);
         self.stats.rewinds += 1;
         self.backtrack_run += 1;
         self.stats.max_backtrack_depth = self.stats.max_backtrack_depth.max(self.backtrack_run);
@@ -253,7 +271,9 @@ where
             let rejected = self.rejected.replace(Vec::new()).unwrap();
             assert!(tile < self.template.available_tiles());
             assert!(!rejected.contains(&tile));
+            self.depth.insert(coord, self.collapsed.len());
             self.collapsed.push((coord, tile, rejected));
+            self.induced.push(std::mem::take(&mut self.pending_induced));
             self.propagate(coord, tile);
             self.pending.remove(&coord);
             self.last_collapsed = Some(coord);
@@ -270,14 +290,71 @@ where
                 || self
                     .last_collapsed
                     .is_some_and(|last| last.neighbours().any(|n| n == coord));
-            // Only a step that rewound did work; a failed rewind leaves the statistics alone.
-            self.rewind()?;
+            // Only a step that jumped back did work; a failed jump leaves the statistics alone.
+            self.backjump(coord)?;
             self.stats.steps += 1;
             if !expected {
                 self.stats.stale_failures += 1;
             }
         }
         Ok(Some(()))
+    }
+
+    /// Graph-based backjumping (D7): `dead` has no alternative left. Its domain depends only on
+    /// its collapsed neighbours and its rejected tiles on the induced parents carried with it,
+    /// so jump to the newest of those, undoing everything above it, and blame the rest on it.
+    fn backjump(&mut self, dead: HexCoord) -> Result<(), WFCError> {
+        let mut conflict: Vec<HexCoord> = dead
+            .neighbours()
+            .filter(|neighbour| self.depth.contains_key(neighbour))
+            .collect();
+        for cell in self.pending_induced.drain(..) {
+            if !conflict.contains(&cell) {
+                conflict.push(cell);
+            }
+        }
+        let Some(target) = conflict.iter().copied().max_by_key(|cell| self.depth[cell]) else {
+            return Err(WFCError::HistoryExhausted);
+        };
+        let skip = self.collapsed.len() - 1 - self.depth[&target];
+        if skip > 0 {
+            self.stats.jumps += 1;
+            self.stats.skipped += skip;
+            self.stats.max_skip = self.stats.max_skip.max(skip);
+        }
+        for _ in 0..skip {
+            self.undo_top();
+        }
+        let mut induced = self.induced.last().cloned().unwrap_or_default();
+        for cell in conflict {
+            if cell != target && !induced.contains(&cell) {
+                induced.push(cell);
+            }
+        }
+        self.rewind()?;
+        self.pending_induced = induced;
+        Ok(())
+    }
+
+    /// Undo the newest collapse without rejecting its tile: it is not part of the conflict.
+    fn undo_top(&mut self) {
+        let (coord, _, _) = self.collapsed.pop().unwrap();
+        self.induced.pop();
+        self.depth.remove(&coord);
+        self.stats.rewinds += 1;
+        self.backtrack_run += 1;
+        self.stats.max_backtrack_depth = self.stats.max_backtrack_depth.max(self.backtrack_run);
+        let alternatives = self.alternatives(coord);
+        self.pending.insert(coord, alternatives.count_ones(..));
+        self.grid[coord] = Cell::empty(self.template.available_tiles());
+        self.grid[coord].set_alternatives(alternatives);
+        for neighbour in coord.neighbours() {
+            if let Some(Cell::Alternatives(_, _)) = self.grid.get(neighbour) {
+                let alternatives = self.alternatives(neighbour);
+                self.pending.insert(neighbour, alternatives.count_ones(..));
+                self.grid[neighbour].set_alternatives(alternatives);
+            }
+        }
     }
 
     fn record_collapse(&mut self, coord: HexCoord, tile: TileId) {
