@@ -74,6 +74,24 @@ fn verify_neighbour_compatibility<Layout: GridLayout>(generator: &Generator<Layo
     }
 }
 
+/// D13: every uncollapsed cell except the masked one (the retried cell in `next`) has exactly
+/// the domain its collapsed neighbours imply; no rejected-tile mask outlives its history entry.
+fn verify_domains_follow_neighbours<Layout: GridLayout>(generator: &Generator<Layout, char>) {
+    for coord in generator.grid.layout.iter() {
+        if generator.masked() == Some(coord) {
+            continue;
+        }
+        if let Some(Cell::Alternatives(_, alternatives)) = generator.grid.get(coord) {
+            assert_eq!(
+                *alternatives,
+                generator.alternatives(coord),
+                "domain of {:?} does not follow its collapsed neighbours",
+                coord,
+            );
+        }
+    }
+}
+
 /// The D13 log measure: one `(|rejected|, committed)` element per history depth, plus the
 /// pending retry (`rejected` of the cell in `next`) as an uncommitted element.
 type LogMeasure = Vec<(usize, bool)>;
@@ -181,6 +199,7 @@ fn test_collapse() {
         .run_with(|generator| {
             verify_generator_invariants(generator);
             verify_neighbour_compatibility(generator);
+            verify_domains_follow_neighbours(generator);
             progress.check(generator);
             steps += 1;
             assert_le!(steps, 1000);
@@ -209,6 +228,7 @@ fn test_fixed_seed() {
         .run_with(|generator| {
             verify_generator_invariants(generator);
             verify_neighbour_compatibility(generator);
+            verify_domains_follow_neighbours(generator);
             progress.check(generator);
             steps += 1;
         })
@@ -254,6 +274,27 @@ fn test_extended_trace_fails() {
         pending: None,
     };
     assert_traces_equal(&[step(1)], &[step(1), step(2)]);
+}
+
+#[test]
+#[should_panic(expected = "does not follow its collapsed neighbours")]
+fn test_domain_check_rejects_stale_mask() {
+    let template = sample_template();
+    let mut generator = Generator::new_with_layout(&template, HexagonalGridLayout { radius: 3 });
+    generator.step().unwrap();
+    let coord = generator
+        .grid
+        .layout
+        .iter()
+        .find(|coord| {
+            generator.masked() != Some(*coord)
+                && matches!(generator.grid[*coord], Cell::Alternatives(n, _) if n > 1)
+        })
+        .unwrap();
+    let mut masked = generator.alternatives(coord);
+    masked.set(masked.ones().next().unwrap(), false);
+    generator.grid[coord].set_alternatives(masked);
+    verify_domains_follow_neighbours(&generator);
 }
 
 #[test]
@@ -399,7 +440,15 @@ fn check_golden(seed: &str) {
     let mut generator: Generator<SquareGridLayout, char> =
         Generator::new_with_seed(&template, seed.parse().unwrap()).unwrap();
     let mut progress = ProgressCheck::with_stride(97);
-    let result = generator.run_with(|generator| progress.check(generator));
+    let mut steps = 0usize;
+    let result = generator.run_with(|generator| {
+        progress.check(generator);
+        // Sampled like the progress check: a full domain check every step is too slow.
+        steps += 1;
+        if steps.is_multiple_of(97) {
+            verify_domains_follow_neighbours(generator);
+        }
+    });
     verify_neighbour_compatibility(&generator);
 
     let (hash, error) = match result {

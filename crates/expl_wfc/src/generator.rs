@@ -57,6 +57,9 @@ pub struct Generator<'a, Layout: GridLayout, Item> {
     pub pending: HashMap<HexCoord, usize>,
     pub rejected: Option<Vec<TileId>>,
     next: Option<HexCoord>,
+    /// The uncollapsed cell whose rejected tiles are masked out of its domain: the cell in
+    /// `next` that `rejected` refers to after a rewind (D13).
+    masked: Option<HexCoord>,
     stats: Statistics,
     backtrack_run: usize,
     budget: usize,
@@ -98,6 +101,7 @@ where
             collapsed,
             pending: HashMap::new(),
             next: Some(layout.center()),
+            masked: None,
             rejected: Some(Vec::new()),
             stats: Statistics::default(),
             backtrack_run: 0,
@@ -133,6 +137,11 @@ where
 
     pub fn budget(&self) -> usize {
         self.budget
+    }
+
+    /// The one uncollapsed cell allowed to hold a rejected-tile mask in its domain, if any.
+    pub fn masked(&self) -> Option<HexCoord> {
+        self.masked
     }
 
     pub fn stats(&self) -> &Statistics {
@@ -182,6 +191,15 @@ where
         self.backtrack_run += 1;
         self.stats.max_backtrack_depth = self.stats.max_backtrack_depth.max(self.backtrack_run);
         self.last_restored = Some(last_coord);
+        // The rejected list of the previously masked cell is about to be replaced by the popped
+        // entry's, so its mask is dropped by recomputing its domain from collapsed neighbours.
+        if let Some(masked) = self.masked.take() {
+            if let Some(Cell::Alternatives(_, _)) = self.grid.get(masked) {
+                let alternatives = self.alternatives(masked);
+                self.pending.insert(masked, alternatives.count_ones(..));
+                self.grid[masked].set_alternatives(alternatives);
+            }
+        }
         assert!(!last_rejected.contains(&last_tile));
         last_rejected.push(last_tile);
         let mut alternatives = self.alternatives(last_coord);
@@ -202,6 +220,7 @@ where
         // next cell that gets collapsed.
         self.rejected = Some(last_rejected);
         self.next = Some(last_coord);
+        self.masked = Some(last_coord);
         Ok(())
     }
 
@@ -229,6 +248,7 @@ where
             self.stats.steps += 1;
             self.stats.collapses += 1;
             self.backtrack_run = 0;
+            self.masked = None;
             self.grid[coord].collapse(tile);
             let rejected = self.rejected.replace(Vec::new()).unwrap();
             assert!(tile < self.template.available_tiles());

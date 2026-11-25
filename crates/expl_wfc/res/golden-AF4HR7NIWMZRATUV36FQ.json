@@ -1,5 +1,5 @@
 {
   "seed": "AF4HR7NIWMZRATUV36FQ",
-  "hash": "02163836fe7946e7",
-  "collapses": 61776
+  "collapses": 216000,
+  "error": "collapse budget of 216000 exceeded"
 }
