@@ -14,7 +14,7 @@ use std::{
 };
 
 /// Multiplier for the default collapse budget: `DEFAULT_BUDGET_FACTOR` x cell count.
-pub const DEFAULT_BUDGET_FACTOR: usize = 15;
+pub const DEFAULT_BUDGET_FACTOR: usize = 100;
 
 /// Run statistics for a generator, readable by the caller.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
