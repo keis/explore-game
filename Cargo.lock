@@ -1469,7 +1469,7 @@ dependencies = [
  "approx",
  "bevy_reflect",
  "derive_more",
- "glam",
+ "glam 0.33.12",
  "libm",
  "rand",
  "serde",
@@ -1498,7 +1498,7 @@ dependencies = [
  "bytemuck",
  "derive_more",
  "encase",
- "glam",
+ "glam 0.33.12",
  "half 2.7.1",
  "hexasphere",
  "serde",
@@ -1714,7 +1714,7 @@ dependencies = [
  "downcast-rs 2.0.1",
  "erased-serde",
  "foldhash 0.2.0",
- "glam",
+ "glam 0.33.12",
  "indexmap 2.14.2",
  "inventory",
  "petgraph",
@@ -1807,7 +1807,7 @@ dependencies = [
  "derive_more",
  "downcast-rs 2.0.1",
  "encase",
- "glam",
+ "glam 0.33.12",
  "image",
  "indexmap 2.14.2",
  "itertools 0.14.0",
@@ -3446,7 +3446,7 @@ version = "0.1.0"
 dependencies = [
  "bevy_asset",
  "bevy_mesh",
- "glam",
+ "glam 0.34.3",
  "hexasphere",
 ]
 
@@ -3456,7 +3456,7 @@ version = "0.1.0"
 dependencies = [
  "bevy_reflect",
  "disjoint-hash-set",
- "glam",
+ "glam 0.34.3",
  "itertools 0.14.0",
  "serde_with",
  "thiserror 2.0.21",
@@ -3522,7 +3522,7 @@ dependencies = [
  "expl_map",
  "expl_wfc",
  "futures-lite",
- "glam",
+ "glam 0.34.3",
  "itertools 0.14.0",
  "leafwing-input-manager",
  "moonshine-save",
@@ -3870,6 +3870,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "glam"
+version = "0.34.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "627003914c6057c9c8f0832ee4f870b5a4f599d0cfa83f4072675114860cd0ff"
+
+[[package]]
 name = "glifo"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4079,7 +4085,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "163385eff5a0cf606ebe2c10b3a44ab02f4306e83fbd068a64f5e1d72a3049ac"
 dependencies = [
  "constgebra",
- "glam",
+ "glam 0.33.12",
  "tinyvec",
 ]
 
