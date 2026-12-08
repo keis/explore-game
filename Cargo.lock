@@ -745,9 +745,9 @@ dependencies = [
 
 [[package]]
 name = "bevy_brp_extras"
-version = "0.23.0"
+version = "0.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09a5060e921ec7568faac267552e475bd515f7793874fec38955423d889d7f35"
+checksum = "19f3f80fc6df9dff74e8346ef66a263552e229434b845539e57ed70cc963e632"
 dependencies = [
  "bevy",
  "bevy_remote",
